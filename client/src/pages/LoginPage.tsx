@@ -68,6 +68,13 @@ export function LoginPage(): React.ReactElement {
               </div>
             )}
             
+            <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-elevated border border text-xs text-muted">
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4 mt-0.5 shrink-0 text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M12 2a10 10 0 100 20A10 10 0 0012 2z" />
+              </svg>
+              <span>This site uses different frontend and backend domains. login session cannot be established unless third-party cookies are enabled.</span>
+            </div>
+
             <div>
               <label className="block text-sm font-medium text-secondary mb-1.5">Email address</label>
               <div className="relative">
