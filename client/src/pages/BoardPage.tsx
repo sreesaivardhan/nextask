@@ -1,5 +1,5 @@
 import { Users , BarChart3 , TrendingUp } from 'lucide-react';
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, useRef, useCallback, type ErrorInfo, type ReactNode } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useColumnStore } from '../stores/columnStore';
 import { useBoardStore } from '../stores/boardStore';
@@ -9,13 +9,6 @@ import { useCardStore, type Card } from '../stores/cardStore';
 import { useCommentStore } from '../stores/commentStore';
 import { useActivityStore } from '../stores/activityStore';
 import { useInsightStore } from '../stores/insightStore';
-import { CardModal } from '../components/CardModal';
-import { AIInsightsPanel } from '../components/AIInsightsPanel';
-import { GitHubImportModal } from '../components/GitHubImportModal';
-import { ShareModal } from '../components/ShareModal';
-import { WeeklyDigestModal } from '../components/WeeklyDigestModal';
-import { DashboardAnalyticsModal } from '../components/DashboardAnalyticsModal';
-import { TeamViewModal } from '../components/TeamViewModal';
 import { useBoardMemberStore } from '../stores/boardMemberStore';
 import { socketService } from '../services/socketService';
 import { useSessionStore } from '../stores/sessionStore';
@@ -33,6 +26,61 @@ import type { DragStartEvent, DragOverEvent, DragEndEvent } from '@dnd-kit/core'
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { BoardColumn } from '../components/BoardColumn';
 import { CardItem } from '../components/CardItem';
+
+const CardModal = lazy(() =>
+  import('../components/CardModal').then((module) => ({ default: module.CardModal }))
+);
+const AIInsightsPanel = lazy(() =>
+  import('../components/AIInsightsPanel').then((module) => ({ default: module.AIInsightsPanel }))
+);
+const GitHubImportModal = lazy(() =>
+  import('../components/GitHubImportModal').then((module) => ({ default: module.GitHubImportModal }))
+);
+const ShareModal = lazy(() =>
+  import('../components/ShareModal').then((module) => ({ default: module.ShareModal }))
+);
+const WeeklyDigestModal = lazy(() =>
+  import('../components/WeeklyDigestModal').then((module) => ({ default: module.WeeklyDigestModal }))
+);
+const DashboardAnalyticsModal = lazy(() =>
+  import('../components/DashboardAnalyticsModal').then((module) => ({ default: module.DashboardAnalyticsModal }))
+);
+const TeamViewModal = lazy(() =>
+  import('../components/TeamViewModal').then((module) => ({ default: module.TeamViewModal }))
+);
+
+function BoardFeatureLoadingFallback(): React.ReactElement {
+  return <div className="px-4 py-3 text-sm text-secondary">Loading...</div>;
+}
+
+class BoardFeatureErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error('Failed to load board feature:', error, info);
+  }
+
+  render(): ReactNode {
+    if (this.state.hasError) {
+      return <div className="px-4 py-3 text-sm text-status-danger">Unable to load this feature.</div>;
+    }
+    return this.props.children;
+  }
+}
+
+function withBoardFeatureSuspense(element: ReactNode): React.ReactElement {
+  return (
+    <BoardFeatureErrorBoundary>
+      <Suspense fallback={<BoardFeatureLoadingFallback />}>
+        {element}
+      </Suspense>
+    </BoardFeatureErrorBoundary>
+  );
+}
 
 export function BoardPage(): React.ReactElement {
   const { boardId } = useParams<{ boardId: string }>();
@@ -74,6 +122,23 @@ export function BoardPage(): React.ReactElement {
   const [isDigestModalOpen, setIsDigestModalOpen] = useState(false);
   const [isDashboardModalOpen, setIsDashboardModalOpen] = useState(false);
   const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
+  const [showAIInsights, setShowAIInsights] = useState(false);
+
+  useEffect(() => {
+    setShowAIInsights(false);
+    let secondFrameId: number | undefined;
+    const frameId = window.requestAnimationFrame(() => {
+      secondFrameId = window.requestAnimationFrame(() => {
+        setShowAIInsights(true);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      if (secondFrameId !== undefined) {
+        window.cancelAnimationFrame(secondFrameId);
+      }
+    };
+  }, [boardId]);
 
   const board = boards.find((b) => b.id === boardId);
   const boardMembers = boardId ? boardMemberMap[boardId] || [] : [];
@@ -677,7 +742,8 @@ export function BoardPage(): React.ReactElement {
             </div>
           )}
           
-          {boardId && <AIInsightsPanel boardId={boardId} />}
+          {boardId && showAIInsights &&
+            withBoardFeatureSuspense(<AIInsightsPanel boardId={boardId} />)}
         </div>
         
         <DragOverlay dropAnimation={{ sideEffects: defaultDropAnimationSideEffects({ styles: { active: { opacity: '0.4' } } }) }}>
@@ -702,51 +768,64 @@ export function BoardPage(): React.ReactElement {
         onCancel={() => setColumnToDelete(null)}
         confirmText="Delete"
       />
-      <CardModal
-        card={selectedCard}
-        isOpen={selectedCard !== null}
-        onClose={() => setSelectedCard(null)}
-        boardId={boardId}
-        boardComplexityMax={board && 'complexityMax' in board ? (board as { complexityMax?: number }).complexityMax : 5}
-        canEdit={canEdit}
-        canDelete={canDelete}
-        canComment={canEdit} // If they can edit, they can comment, for now let's just use canEdit as canComment isn't explicitly defined otherwise, wait: viewer cannot edit but maybe can comment? Prompt: VIEWER is strictly read-only.
-      />
+      {selectedCard !== null &&
+        withBoardFeatureSuspense(
+          <CardModal
+            card={selectedCard}
+            isOpen
+            onClose={() => setSelectedCard(null)}
+            boardId={boardId}
+            boardComplexityMax={board && 'complexityMax' in board ? (board as { complexityMax?: number }).complexityMax : 5}
+            canEdit={canEdit}
+            canDelete={canDelete}
+            canComment={canEdit}
+          />
+        )}
       {isShareModalOpen && boardId && (
-        <ShareModal
-          boardId={boardId}
-          onClose={() => setIsShareModalOpen(false)}
-          currentUserRole={currentUserRole}
-        />
+        withBoardFeatureSuspense(
+          <ShareModal
+            boardId={boardId}
+            onClose={() => setIsShareModalOpen(false)}
+            currentUserRole={currentUserRole}
+          />
+        )
       )}
       {isGitHubModalOpen && boardId && (
-        <GitHubImportModal
-          boardId={boardId}
-          isOpen={isGitHubModalOpen}
-          onClose={() => setIsGitHubModalOpen(false)}
-        />
+        withBoardFeatureSuspense(
+          <GitHubImportModal
+            boardId={boardId}
+            isOpen={isGitHubModalOpen}
+            onClose={() => setIsGitHubModalOpen(false)}
+          />
+        )
       )}
-      {boardId && (
-        <WeeklyDigestModal
-          boardId={boardId}
-          isOpen={isDigestModalOpen}
-          onClose={() => setIsDigestModalOpen(false)}
-          canGenerate={canManageBoard || canManageMembers}
-        />
+      {boardId && isDigestModalOpen && (
+        withBoardFeatureSuspense(
+          <WeeklyDigestModal
+            boardId={boardId}
+            isOpen
+            onClose={() => setIsDigestModalOpen(false)}
+            canGenerate={canManageBoard || canManageMembers}
+          />
+        )
       )}
-      {boardId && (
-        <DashboardAnalyticsModal
-          boardId={boardId}
-          isOpen={isDashboardModalOpen}
-          onClose={() => setIsDashboardModalOpen(false)}
-        />
+      {boardId && isDashboardModalOpen && (
+        withBoardFeatureSuspense(
+          <DashboardAnalyticsModal
+            boardId={boardId}
+            isOpen
+            onClose={() => setIsDashboardModalOpen(false)}
+          />
+        )
       )}
-      {boardId && (
-        <TeamViewModal
-          boardId={boardId}
-          isOpen={isTeamModalOpen}
-          onClose={() => setIsTeamModalOpen(false)}
-        />
+      {boardId && isTeamModalOpen && (
+        withBoardFeatureSuspense(
+          <TeamViewModal
+            boardId={boardId}
+            isOpen
+            onClose={() => setIsTeamModalOpen(false)}
+          />
+        )
       )}
       <ConfirmDialog
         isOpen={showLeaveConfirm}
